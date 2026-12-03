@@ -1,4 +1,3 @@
-import { createLegacyAuthAdapters } from '@backstage/backend-common';
 import {
   DatabaseService,
   DiscoveryService,
@@ -39,7 +38,7 @@ export interface RouterOptions {
   discovery: DiscoveryService;
   config: Config;
   scheduler?: SchedulerService;
-  auth?: AuthService;
+  auth: AuthService;
   httpAuth?: HttpAuthService;
   notification: NotificationService;
 }
@@ -66,17 +65,12 @@ export async function createRouter(
 
   const catalogClient = new CatalogClient({ discoveryApi: discovery });
 
-  const { auth: adaptedAuth } = createLegacyAuthAdapters({
-    auth,
-    discovery: discovery,
-  });
-
   const missingEntityBackendClient =
     routerOptions.missingEntityBackendApi ||
     new MissingEntityBackendClient(
       logger,
       missingEntityBackendStore,
-      adaptedAuth,
+      auth,
       catalogClient,
       notification,
       age,
