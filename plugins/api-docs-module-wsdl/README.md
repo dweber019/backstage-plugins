@@ -70,6 +70,22 @@ spec:
 
 You can find more examples in `./dev`.
 
+### Relative imports
+
+Relative `schemaLocation` and `location` values are resolved against the `backstage.io/managed-by-location` of the entity.
+If the definition lives in another directory, set the `backstage.io/wsdl-definition-url` annotation to the path of the
+WSDL file, either a URL or a path relative to the managed-by-location. A path without a file name, like `./src/wsdl`,
+resolves against its parent directory.
+
+```yaml
+metadata:
+  annotations:
+    backstage.io/wsdl-definition-url: ./src/wsdl/hello-world.wsdl
+spec:
+  definition:
+    $text: ./src/wsdl/hello-world.wsdl
+```
+
 ## Local development
 
 There is a local setup at `plugins/api-docs-module-wsdl/dev` which can be started with `yarn --cwd plugins/api-docs-module-wsdl start` from the root.

@@ -4,6 +4,7 @@ import { mockServices } from '@backstage/backend-test-utils';
 import { registerMswTestHooks } from '@backstage/test-utils';
 import { rest } from 'msw';
 import { setupServer } from 'msw/node';
+import { UrlReaderService } from '@backstage/backend-plugin-api';
 import { createRouter } from './router';
 
 const wsdlWithImport = (
@@ -37,6 +38,11 @@ describe('router', () => {
     getBaseUrl: jest.fn().mockResolvedValue('http://catalog.example.com/api'),
   });
 
+  const refusingUrlReader = () =>
+    mockServices.urlReader.mock({
+      readUrl: jest.fn().mockRejectedValue(new Error('no integration')),
+    });
+
   // SaxonJS logs every transformation to the console because of its logLevel.
   let consoleError: jest.SpyInstance;
   beforeEach(() => {
@@ -47,7 +53,11 @@ describe('router', () => {
     consoleError.mockRestore();
   });
 
-  const convert = async (definition: string, annotations = {}) => {
+  const convert = async (
+    definition: string,
+    annotations = {},
+    urlReader: UrlReaderService | null = refusingUrlReader(),
+  ) => {
     server.use(
       rest.all(/127\.0\.0\.1/, req => req.passthrough()),
       rest.get(
@@ -70,6 +80,7 @@ describe('router', () => {
       logger,
       discovery,
       auth: mockServices.auth(),
+      urlReader: urlReader ?? undefined,
     });
     const response = await request(express().use(router)).get(
       '/v1/convert?entityRef=api:default/wsdl-api',
@@ -104,6 +115,126 @@ describe('router', () => {
     expect(response.status).toBe(200);
     expect(schema).toHaveBeenCalledTimes(1);
     expect(response.text).toContain('Address');
+  });
+
+  it('reads a schema through the url reader', async () => {
+    const readUrl = jest.fn().mockResolvedValue({
+      buffer: async () => Buffer.from(addressSchema),
+    });
+    const urlReader = mockServices.urlReader.mock({ readUrl });
+
+    const response = await convert(
+      wsdlWithImport('address.xsd'),
+      {
+        'backstage.io/managed-by-location':
+          'url:https://git.example.com/group/repo/-/blob/develop/catalog-info.yaml',
+      },
+      urlReader,
+    );
+
+    expect(response.status).toBe(200);
+    expect(readUrl).toHaveBeenCalledWith(
+      'https://git.example.com/group/repo/-/blob/develop/address.xsd',
+    );
+    expect(response.text).toContain('Address');
+  });
+
+  it('fetches a schema the url reader could not read', async () => {
+    const urlReader = mockServices.urlReader.mock({
+      readUrl: jest.fn().mockRejectedValue(new Error('not found')),
+    });
+    const schema = jest.fn((_, res, ctx) => res(ctx.text(addressSchema)));
+    server.use(rest.get('http://schemas.example.com/address.xsd', schema));
+
+    const response = await convert(
+      wsdlWithImport('http://schemas.example.com/address.xsd'),
+      {},
+      urlReader,
+    );
+
+    expect(response.status).toBe(200);
+    expect(schema).toHaveBeenCalledTimes(1);
+    expect(response.text).toContain('Address');
+  });
+
+  it('fetches a schema when there is no url reader', async () => {
+    const schema = jest.fn((_, res, ctx) => res(ctx.text(addressSchema)));
+    server.use(rest.get('http://schemas.example.com/address.xsd', schema));
+
+    const response = await convert(
+      wsdlWithImport('http://schemas.example.com/address.xsd'),
+      {},
+      null,
+    );
+
+    expect(response.status).toBe(200);
+    expect(schema).toHaveBeenCalledTimes(1);
+    expect(response.text).toContain('Address');
+  });
+
+  describe('wsdl definition url annotation', () => {
+    const managedBy = {
+      'backstage.io/managed-by-location':
+        'url:http://git.example.com/repo/-/raw/main/catalog-info.yaml',
+    };
+
+    const convertWithSchemaAt = async (
+      annotations: Record<string, string>,
+      schemaUrl: string,
+    ) => {
+      const schema = jest.fn((_, res, ctx) => res(ctx.text(addressSchema)));
+      server.use(rest.get(schemaUrl, schema));
+
+      const response = await convert(wsdlWithImport('address.xsd'), {
+        ...managedBy,
+        ...annotations,
+      });
+
+      expect(response.status).toBe(200);
+      return schema;
+    };
+
+    it('resolves a relative path against the managed-by-location', async () => {
+      const schema = await convertWithSchemaAt(
+        { 'backstage.io/wsdl-definition-url': './src/wsdl/address.wsdl' },
+        'http://git.example.com/repo/-/raw/main/src/wsdl/address.xsd',
+      );
+      expect(schema).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses an absolute url as is', async () => {
+      const schema = await convertWithSchemaAt(
+        {
+          'backstage.io/wsdl-definition-url':
+            'http://other.example.com/wsdl/address.wsdl',
+        },
+        'http://other.example.com/wsdl/address.xsd',
+      );
+      expect(schema).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns when it cannot be resolved', async () => {
+      const response = await convert(
+        wsdlWithImport('http://schemas.example.com/address.xsd'),
+        {
+          'backstage.io/managed-by-location': 'file:/repo/catalog-info.yaml',
+          'backstage.io/wsdl-definition-url': './src/wsdl/address.wsdl',
+        },
+      );
+
+      expect(response.status).toBe(200);
+      expect(entityLogger.warn).toHaveBeenCalledWith(
+        "Ignoring the backstage.io/wsdl-definition-url annotation as ./src/wsdl/address.wsdl can't be resolved to a URL",
+      );
+    });
+
+    it('is ignored when absent', async () => {
+      const schema = await convertWithSchemaAt(
+        {},
+        'http://git.example.com/repo/-/raw/main/address.xsd',
+      );
+      expect(schema).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('resolves a relative location in a downloaded schema against that schema', async () => {
@@ -167,7 +298,9 @@ describe('router', () => {
 
       expect(response.status).toBe(200);
       expect(entityLogger.warn).toHaveBeenCalledWith(
-        'Error downloading schema for http://git.example.com/repo/address.xsd',
+        expect.stringMatching(
+          /^Error downloading schema for http:\/\/git\.example\.com\/repo\/address\.xsd: .+/,
+        ),
       );
     },
   );
