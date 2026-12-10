@@ -47,7 +47,9 @@
     "yn": "^4.0.0"
   },
   "devDependencies": {
+    "@backstage/backend-test-utils": "^1.10.2",
     "@backstage/cli": "^0.35.1",
+    "@backstage/test-utils": "^1.7.14",
     "@types/supertest": "^6.0.0",
     "msw": "^1.0.0",
     "supertest": "^7.0.0"

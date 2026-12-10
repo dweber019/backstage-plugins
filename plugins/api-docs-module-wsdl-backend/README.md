@@ -49,6 +49,12 @@ backend.add(import('@dweber019/backstage-plugin-api-docs-module-wsdl-backend'));
 backend.start();
 ```
 
+## Imported schemas
+
+Relative `schemaLocation` and `location` values are resolved against the `backstage.io/managed-by-location` of the entity,
+nested ones against the document that imports them. They are skipped with a warning if the location is not a URL,
+for example a `file:` location.
+
 ## Development
 
 This plugin is based on the work of the [wsdl-viewer](https://github.com/tomi-vanek/wsdl-viewer) and uses
