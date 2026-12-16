@@ -17,13 +17,15 @@ export const apiDocsModuleWsdlPlugin = createBackendPlugin({
         httpRouter: coreServices.httpRouter,
         discovery: coreServices.discovery,
         auth: coreServices.auth,
+        urlReader: coreServices.urlReader,
       },
-      async init({ logger, httpRouter, discovery, auth }) {
+      async init({ logger, httpRouter, discovery, auth, urlReader }) {
         httpRouter.use(
           await createRouter({
             logger,
             discovery,
             auth,
+            urlReader,
           }),
         );
         httpRouter.addAuthPolicy({

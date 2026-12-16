@@ -49,6 +49,19 @@ backend.add(import('@dweber019/backstage-plugin-api-docs-module-wsdl-backend'));
 backend.start();
 ```
 
+## Imported schemas
+
+Schemas imported by the WSDL are read through the Backstage `UrlReader`, so imports hosted on a configured
+[integration](https://backstage.io/docs/integrations/) (for example GitHub or GitLab) use its credentials.
+Other hosts are downloaded directly without credentials.
+
+Relative `schemaLocation` and `location` values are resolved against the `backstage.io/managed-by-location` of the entity,
+nested ones against the document that imports them. They are skipped with a warning if the location is not a URL,
+for example a `file:` location.
+
+If the definition lives in a subdirectory, for example when it is included with `$text`, set the
+`backstage.io/wsdl-definition-url` annotation, see the [frontend plugin](../api-docs-module-wsdl/README.md).
+
 ## Development
 
 This plugin is based on the work of the [wsdl-viewer](https://github.com/tomi-vanek/wsdl-viewer) and uses
